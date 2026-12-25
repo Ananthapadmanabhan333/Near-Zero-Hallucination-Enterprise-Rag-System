@@ -1,7 +1,21 @@
 # Verifiable Knowledge Reasoning System (VKRS)
-## Zero-Hallucination Enterprise RAG Platform
+## RAG Claim-Verification Prototype
 
-This repository implements a production-grade prototype for a zero-hallucination Retrieval-Augmented Generation (RAG) platform. Hallucination prevention is treated as a structural property enforced by a multi-agent **Verification Firewall** that verifies, aligns, and scores generated claims before outputting them to the client.
+This repository is a prototype of a verification step for Retrieval-Augmented Generation (RAG). It checks each generated claim against retrieved text and refuses to answer when support is low. It reduces nothing to zero: see the limits below.
+
+### What is simulated, and what fails today
+
+- **No LLM is called.** Draft answers come from a rule-based stand-in (`_draft_candidate_response`).
+- **Retrieval is simulated.** "Dense" search is TF-IDF, "sparse" search is token overlap, not a trained embedding model or SPLADE.
+- **The fact checker is word overlap (Jaccard) plus a negation word list,** not a trained entailment model.
+
+| Claim checked against "The warranty covers the battery for 24 months from the date of purchase" | Result | Correct? |
+| :--- | :--- | :--- |
+| Same sentence with 36 months | Entailed, 0.99 | No |
+| Same sentence with "screen" for "battery" | Entailed, 0.99 | No |
+| "Batteries are protected for two years after you buy" | Neutral, 0.05 | No |
+
+Planned: exact comparison of numbers, dates and names, a trained entailment model, and a reported false-accept rate.
 
 For a deep dive into the design details, see [docs/system_architecture_design.md](docs/system_architecture_design.md).
 
