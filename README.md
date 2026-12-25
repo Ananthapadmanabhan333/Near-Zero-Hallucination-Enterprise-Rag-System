@@ -3,19 +3,26 @@
 
 This repository is a prototype of a verification step for Retrieval-Augmented Generation (RAG). It checks each generated claim against retrieved text and refuses to answer when support is low. It reduces nothing to zero: see the limits below.
 
-### What is simulated, and what fails today
+### What is simulated
 
 - **No LLM is called.** Draft answers come from a rule-based stand-in (`_draft_candidate_response`).
 - **Retrieval is simulated.** "Dense" search is TF-IDF, "sparse" search is token overlap, not a trained embedding model or SPLADE.
-- **The fact checker is word overlap (Jaccard) plus a negation word list,** not a trained entailment model.
+- **The fact checker is a set of strict rules** (`src/core/claims.py`), not a trained entailment model.
 
-| Claim checked against "The warranty covers the battery for 24 months from the date of purchase" | Result | Correct? |
+### How the fact checker decides
+
+A claim is accepted only if one source sentence contains all of its numbers and words, in the same order, with the same negation. Everything else is refused, including true paraphrases.
+
+| `eval/claims.json` (40 hand-written pairs) | Word overlap (until 26 December 2026) | Strict rules (now) |
 | :--- | :--- | :--- |
-| Same sentence with 36 months | Entailed, 0.99 | No |
-| Same sentence with "screen" for "battery" | Entailed, 0.99 | No |
-| "Batteries are protected for two years after you buy" | Neutral, 0.05 | No |
+| False claims accepted | 20 of 23 | **3 of 23** |
+| True claims refused | 5 of 17 | 5 of 17 |
 
-Planned: exact comparison of numbers, dates and names, a trained entailment model, and a reported false-accept rate.
+- **Still accepted wrongly:** claims that drop a condition, such as "Refunds are available within 30 days" when the source adds "if the seal is unbroken".
+- **Refused although true:** paraphrases and reordered sentences.
+- **Limits of this test:** the pairs were written for this repository, so they show types of error, not how often they occur in real use. Reproduce with `python -m eval.run_eval`.
+
+A trained entailment model, tested on data written by someone else, is the natural next step.
 
 For a deep dive into the design details, see [docs/system_architecture_design.md](docs/system_architecture_design.md).
 

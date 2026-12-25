@@ -1,5 +1,6 @@
 from typing import Dict, Any, List, Tuple
 from src.agents.base import BaseAgent
+from src.core.claims import check_claim, split_sentences
 from src.core.retrieval import HybridRetrievalCore
 from src.core.verification import compute_jaccard_similarity, calculate_composite_confidence
 import numpy as np
@@ -81,7 +82,7 @@ class EvidenceAgent(BaseAgent):
         msg_id = message.get("id", 0)
 
         # Segment candidate response into sentences (claims)
-        claims = [s.strip() for s in candidate_response.split(".") if s.strip()]
+        claims = split_sentences(candidate_response)
         claim_evidence_map = {}
 
         for claim in claims:
@@ -109,7 +110,7 @@ class EvidenceAgent(BaseAgent):
 
 class FactCheckerAgent(BaseAgent):
     """
-    Performs Natural Language Inference (NLI) simulation to verify atomic claims.
+    Checks each claim against its evidence with the strict rules in src/core/claims.py.
     """
     def __init__(self):
         super().__init__("FactCheckerAgent")
@@ -129,35 +130,18 @@ class FactCheckerAgent(BaseAgent):
                     "claim": claim,
                     "status": "NEUTRAL",
                     "probability": 0.0,
+                    "reason": "no evidence retrieved",
                     "evidence_chunk_id": None
                 })
                 continue
 
-            premise = chunk["text"].lower()
-            hypothesis = claim.lower()
-
-            # Deterministic NLI Check
-            # Check for contradiction words if they are mismatched between claim and source
-            negations = ["not", "never", "void", "invalid", "except"]
-            negation_in_premise = any(n in premise for n in negations)
-            negation_in_hypothesis = any(n in hypothesis for n in negations)
-
-            overlap = compute_jaccard_similarity(premise, hypothesis)
-
-            if negation_in_premise != negation_in_hypothesis and overlap > 0.10:
-                status = "CONTRADICTED"
-                prob = 0.95
-            elif overlap >= 0.25:
-                status = "ENTAILED"
-                prob = min(0.99, 0.4 + overlap)
-            else:
-                status = "NEUTRAL"
-                prob = overlap
-
+            result = check_claim(claim, chunk["text"])
             verified_claims.append({
                 "claim": claim,
-                "status": status,
-                "probability": prob,
+                "status": result.status,
+                # Name kept for the scorer: a pass/fail support value, not a probability.
+                "probability": result.support,
+                "reason": result.reason,
                 "evidence_chunk_id": chunk["chunk_id"]
             })
 
@@ -209,7 +193,7 @@ class ContradictionDetectorAgent(BaseAgent):
 
 class CitationValidatorAgent(BaseAgent):
     """
-    Ensures that citations represent exact token alignment to prevent citation hallucinations.
+    Accepts a citation only when the cited chunk supports the claim.
     """
     def __init__(self):
         super().__init__("CitationValidatorAgent")
@@ -241,8 +225,8 @@ class CitationValidatorAgent(BaseAgent):
             # Verify string match overlap
             overlap = compute_jaccard_similarity(claim_text, chunk["text"])
             
-            # Citation is valid if there's high token overlap
-            is_valid = overlap >= 0.20
+            # A citation is valid only if its source supports the claim
+            is_valid = claim_info.get("status") == "ENTAILED"
             if not is_valid:
                 failed_citations += 1
 
